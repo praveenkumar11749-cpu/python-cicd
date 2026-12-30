@@ -1,8 +1,39 @@
 
-    
+name: Python Application CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Python Unit Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run unit tests
+        run: python -m pytest -v
+
   deploy:
     name: Build and Deploy to AWS EKS
     needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
 
     permissions:
@@ -22,7 +53,6 @@
             const payload = JSON.parse(
               Buffer.from(token.split('.')[1], 'base64url').toString()
             );
-
             core.info(`Issuer: ${payload.iss}`);
             core.info(`Audience: ${JSON.stringify(payload.aud)}`);
             core.info(`Subject: ${payload.sub}`);
@@ -31,4 +61,38 @@
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
-          aws-region: ap-south-1
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push Docker image
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          IMAGE=$REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
+          docker build -t $IMAGE .
+          docker push $IMAGE
+          echo "IMAGE=$IMAGE" >> $GITHUB_ENV
+
+      - name: Configure kubectl
+        uses: azure/setup-kubectl@v4
+
+      - name: Connect to EKS
+        run: |
+          aws eks update-kubeconfig \
+            --name $EKS_CLUSTER \
+            --region $AWS_REGION
+
+      - name: Deploy application
+        run: |
+          sed -i "s|IMAGE_PLACEHOLDER|$IMAGE|" k8s/deployment.yaml
+          kubectl apply -f k8s/
+
+      - name: Verify deployment
+        run: |
+          kubectl rollout status deployment/python-app --timeout=180s
+          kubectl get pods
+          kubectl get services
