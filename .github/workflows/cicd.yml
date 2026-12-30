@@ -1,27 +1,8 @@
-name: Python App CI/CD
+deploy:
+  name: Build and Deploy to AWS EKS
+  needs: test
+  runs-on: ubuntu-latest
 
-on:
-  push:
-    branches:
-      - main
-
-permissions:
-  id-token: write
-  contents: read
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: arn:aws:iam::872927006135:role/GitHubActionsEKSRole
-          aws-region: ap-south-1
-
-      - name: Verify AWS identity
-        run: aws sts get-caller-identity
+  permissions:
+    contents: read
+    id-token: write
